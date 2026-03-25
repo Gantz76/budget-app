@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FinPlan - Interactive Budget Dashboard</title>
+    <!-- Tailwind -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- PropTypes & Recharts -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.js"></script>
+    <script src="https://unpkg.com/recharts@2.12.3/umd/Recharts.js"></script>
+    <!-- Framer Motion -->
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .mask-edges { 
+            -webkit-mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent); 
+            mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent); 
+        }
+
+        /* Dark Mode Configurations Override */
+        html.dark body { background-color: #0f172a; color: #f8fafc; }
+        html.dark .bg-slate-50 { background-color: #0f172a; }
+        html.dark .bg-white { background-color: #1e293b; }
+        html.dark .bg-slate-100 { background-color: #334155; }
+        html.dark .bg-slate-200 { background-color: #475569; }
+        html.dark .bg-slate-300 { background-color: #475569; }
+        html.dark .bg-slate-800 { background-color: #e2e8f0; color: #0f172a; }
+        html.dark .bg-slate-900 { background-color: #f1f5f9; color: #0f172a; }
+        html.dark .bg-amber-50 { background-color: #451a03; }
+        html.dark .bg-indigo-50 { background-color: #1e1b4b; color: #a5b4fc; }
+        html.dark .bg-red-50 { background-color: #450a0a; }
+
+        html.dark .border-slate-50 { border-color: #0f172a; }
+        html.dark .border-slate-100 { border-color: #334155; }
+        html.dark .border-slate-200 { border-color: #475569; }
+        html.dark .border-amber-100 { border-color: #78350f; }
+        html.dark .border-red-200 { border-color: #7f1d1d; }
+
+        html.dark .text-slate-900 { color: #f1f5f9; }
+        html.dark .text-slate-800 { color: #e2e8f0; }
+        html.dark .text-slate-700 { color: #cbd5e1; }
+        html.dark .text-slate-600 { color: #94a3b8; }
+        html.dark .text-slate-500 { color: #64748b; }
+        html.dark .text-slate-400 { color: #475569; }
+
+        html.dark .before\:bg-slate-100::before { background-color: #334155; }
+        html.dark .before\:bg-slate-300::before { background-color: #475569; }
+        html.dark .before\:ring-white::before { --tw-ring-color: #1e293b; }
+
+        html.dark .hover\:bg-slate-50:hover { background-color: #0f172a; }
+        html.dark .hover\:bg-slate-100:hover { background-color: #334155; }
+        html.dark .hover\:bg-slate-800:hover { background-color: #cbd5e1; }
+        html.dark .hover\:text-slate-700:hover { color: #e2e8f0; }
+        html.dark .hover\:text-slate-600:hover { color: #f8fafc; }
+        
+        html.dark .recharts-cartesian-axis-tick-value { fill: #94a3b8 !important; }
+        html.dark .recharts-cartesian-grid-horizontal line, 
+        html.dark .recharts-cartesian-grid-vertical line { stroke: #334155 !important; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen pb-20 transition-colors duration-300">
+    <div id="root"></div>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        }
+    </script>
+    <script type="text/babel">
+        // --- Library Extracts ---
+        const { useState, useEffect, useMemo } = React;
+        const { motion, AnimatePresence } = window.Motion || {};
+        const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip: RechartsTooltip, ResponsiveContainer, PieChart, Pie, Cell, ReferenceLine, Brush } = window.Recharts;
+
+        // --- Constants ---
+        const CATEGORIES = ['Housing', 'Transportation', 'Food', 'Utilities', 'Insurance', 'Medical', 'Savings', 'Investments', 'Debt', 'Entertainment', 'Work', 'Shopping', 'Others'];
+        const COLORS = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#34d399', '#14b8a6', '#f43f5e', '#84cc16', '#a855f7', '#0ea5e9'];
+        const generateId = () => Math.random().toString(36).substr(2, 9);
+
+        // --- Fallback Wrapper for framer motion if it fails to load ---
+        const MotionDiv = motion ? motion.div : 'div';
+
+        const ChartTooltip = ({ active, payload, label }) => {
+            if (active && payload && payload.length) {
+                return (
+                    <div className="bg-white p-3 rounded-xl shadow-xl border border-slate-100 dark:bg-slate-800 dark:border-slate-700 min-w-[150px]">
+                        <div className="mb-2 border-b border-slate-50 dark:border-slate-700/50 pb-2 flex flex-col gap-1">
+                            <p className="text-slate-500 text-xs uppercase tracking-wider font-bold">{label}</p>
+                            {payload[0] && payload[0].payload.eventsDetails && payload[0].payload.eventsDetails.map((evt, idx) => {
+                                if (evt.title === 'Starting Balance' && evt.amount === 0) return null;
+                                return (
+                                    <div key={idx} className="flex justify-between items-center text-sm font-medium gap-4">
+                                        <span className="text-slate-700 dark:text-slate-200 truncate">{evt.title}</span>
+                                        <span className={evt.amount < 0 ? "text-red-500 whitespace-nowrap" : "text-emerald-500 whitespace-nowrap"}>
+                                            {evt.amount < 0 ? '-' : '+'} ${Math.abs(evt.amount).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        {payload.map((entry, index) => (
+                            <div key={index} className="flex items-center justify-between gap-4 mb-1">
+                                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }}></span>
+                                    {entry.name === 'balance' ? 'Balance' : entry.name === 'savings' ? 'Savings' : 'Investments'}
+                                </span>
+                                <span className="font-bold whitespace-nowrap" style={{ color: entry.color }}>
+                                    ${entry.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                );
+            }
+            return null;
+        };
+
+        function BudgetApp() {
+            // --- State Initialization ---
+            const [budgets, setBudgets] = useState(() => {
+                const saved = localStorage.getItem('fintech_budgets_v5');
+                if (saved) {
+                    try { return JSON.parse(saved); } catch (e) { console.error(e); }
+                }
+                const offsetDate = (days) => {
+                    const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().split('T')[0];
+                };
+                return [
+                    { id: '1', name: 'Personal', income: 4500, startingBalance: 2500, startingSavings: 0, startingInvestments: 0, purchases: [] },
+                    { id: '2', name: 'Family', income: 8000, startingBalance: 12000, startingSavings: 1500, startingInvestments: 5000, purchases: [
+                        { id: 'p1', title: 'Thermostat bottle', amount: 10, date: offsetDate(1), category: 'Housing', isSimulation: false },
+                        { id: 'p2', title: 'Eau déminéralisée', amount: 2, date: offsetDate(2), category: 'Housing', isSimulation: false },
+                        { id: 'p3', title: 'Bottes pour Pierre', amount: 20, date: offsetDate(3), category: 'Others', isSimulation: false },
+                        { id: 'p4', title: 'Rennie', amount: 2, date: offsetDate(4), category: 'Medical', isSimulation: false },
+                        { id: 'p5', title: 'Rdv Diététicienne', amount: 50, date: offsetDate(7), category: 'Medical', isSimulation: false },
+                        { id: 'p6', title: 'Pantalons, chaussures', amount: 300, date: offsetDate(10), category: 'Shopping', isSimulation: false },
+                        { id: 'p7', title: 'MacBook Pro M5', amount: 750, date: offsetDate(14), category: 'Work', isSimulation: false, months: 3 },
+                        { id: 'p8', title: 'Permis de conduire', amount: 0, date: offsetDate(20), category: 'Transportation', isSimulation: false },
+                        { id: 'p9', title: 'Appartement', amount: 0, date: offsetDate(30), category: 'Housing', isSimulation: false },
+                        { id: 'p10', title: 'Voiture', amount: 0, date: offsetDate(45), category: 'Transportation', isSimulation: false },
+                        { id: 'p11', title: 'Dela Cruz', amount: 500, date: offsetDate(0), category: 'Debt', isSimulation: false, months: 12 }
+                    ] },
+                    { id: '3', name: 'Business', income: 15000, startingBalance: 30000, startingSavings: 5000, startingInvestments: 10000, purchases: [] }
+                ];
+            });
+
+            const [activeBudgetId, setActiveBudgetId] = useState(() => {
+                const savedId = localStorage.getItem('fintech_active_budget_id');
+                return savedId || (budgets[0]?.id);
+            });
+            const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+            const [editingPurchase, setEditingPurchase] = useState(null);
+            const [whatIfMode, setWhatIfMode] = useState(false);
+            const [isDarkMode, setIsDarkMode] = useState(() => {
+                return localStorage.getItem('fintech_dark_mode') === 'true';
+            });
+
+            const [formData, setFormData] = useState({
+                title: '', amount: '', date: new Date().toISOString().split('T')[0], category: 'Others', isSimulation: false, months: 1, frequency: 'monthly', type: 'expense'
+            });
+
+            // --- Effects ---
+            useEffect(() => {
+                localStorage.setItem('fintech_budgets_v5', JSON.stringify(budgets));
+            }, [budgets]);
+
+            useEffect(() => {
+                if (activeBudgetId) {
+                    localStorage.setItem('fintech_active_budget_id', activeBudgetId);
+                }
+            }, [activeBudgetId]);
+
+            useEffect(() => {
+                localStorage.setItem('fintech_dark_mode', isDarkMode);
+                if(isDarkMode) {
+                    document.documentElement.classList.add('dark');
+                } else {
+                    document.documentElement.classList.remove('dark');
+                }
+            }, [isDarkMode]);
+
+            // --- Computed Data ---
+            const activeBudget = budgets.find(b => b.id === activeBudgetId) || budgets[0];
+
+            const projectionData = useMemo(() => {
+                if (!activeBudget) return [];
+                const start = new Date();
+                start.setHours(0,0,0,0);
+                
+                let maxDate = new Date(start);
+                maxDate.setMonth(start.getMonth() + 12);
+                
+                const relevantPurchases = activeBudget.purchases.filter(p => !p.isSimulation || whatIfMode);
+                let expandedPurchases = [];
+                relevantPurchases.forEach(p => {
+                    const m = Number(p.months) || 1;
+                    const freq = p.frequency || 'monthly';
+                    for (let i = 0; i < m; i++) {
+                        const d = new Date(p.date);
+                        if (freq === 'weekly') {
+                            d.setDate(d.getDate() + (i * 7));
+                        } else {
+                            d.setMonth(d.getMonth() + i);
+                        }
+                        expandedPurchases.push({ ...p, date: d.toISOString().split('T')[0] });
+                    }
+                });
+
+                if (expandedPurchases.length > 0) {
+                    const dates = expandedPurchases.map(p => new Date(p.date));
+                    const latestPurchase = new Date(Math.max(...dates));
+                    if (latestPurchase > maxDate) {
+                        maxDate = new Date(latestPurchase);
+                        maxDate.setMonth(maxDate.getMonth() + 1);
+                    }
+                }
+
+                const events = [];
+                let curr = new Date(start);
+                // Start tracking income from the end of next month
+                curr.setDate(1);
+                curr.setMonth(curr.getMonth() + 1);
+                curr = new Date(curr.getFullYear(), curr.getMonth() + 1, 0);
+                
+                while (curr <= maxDate) {
+                    events.push({ date: new Date(curr), type: 'income', amount: Number(activeBudget.income), title: 'Monthly Income' });
+                    curr.setDate(1);
+                    curr.setMonth(curr.getMonth() + 1);
+                    curr = new Date(curr.getFullYear(), curr.getMonth() + 1, 0);
+                }
+
+                expandedPurchases.forEach(p => {
+                    const isIncome = p.type === 'income';
+                    events.push({ date: new Date(p.date), type: 'purchase', amount: isIncome ? Number(p.amount) : -Number(p.amount), title: p.title, category: p.category });
+                });
+
+                events.push({ date: new Date(start), type: 'start', amount: 0, title: 'Starting Balance' });
+                events.sort((a, b) => a.date - b.date);
+
+                let balance = Number(activeBudget.startingBalance || 0);
+                let savings = Number(activeBudget.startingSavings || 0);
+                let investments = Number(activeBudget.startingInvestments || 0);
+                const chartData = [];
+
+                events.forEach(evt => {
+                    balance += evt.amount;
+                    if (evt.type === 'purchase' && evt.category === 'Savings') {
+                        savings += Math.abs(evt.amount);
+                    }
+                    if (evt.type === 'purchase' && evt.category === 'Investments') {
+                        investments += Math.abs(evt.amount);
+                    }
+                    const dateStr = evt.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                    if (chartData.length > 0 && chartData[chartData.length - 1].rawDate === evt.date.getTime()) {
+                        chartData[chartData.length - 1].balance = balance;
+                        chartData[chartData.length - 1].savings = savings;
+                        chartData[chartData.length - 1].investments = investments;
+                        if (!chartData[chartData.length - 1].event.includes(evt.title)) {
+                            chartData[chartData.length - 1].event += `, ${evt.title}`;
+                        }
+                        chartData[chartData.length - 1].eventsDetails.push({ title: evt.title, amount: evt.amount });
+                    } else {
+                        chartData.push({ 
+                            dateStr, 
+                            rawDate: evt.date.getTime(), 
+                            balance: Number(balance.toFixed(2)), 
+                            savings: Number(savings.toFixed(2)), 
+                            investments: Number(investments.toFixed(2)),
+                            event: evt.title,
+                            eventsDetails: [{ title: evt.title, amount: evt.amount }]
+                        });
+                    }
+                });
+                return chartData;
+            }, [activeBudget, whatIfMode]);
+
+            const upcomingPurchasesData = useMemo(() => {
+                if (!activeBudget) return [];
+                const relevantPurchases = activeBudget.purchases.filter(p => (!p.isSimulation || whatIfMode) && (Number(p.months) === 1 && p.frequency !== 'weekly') && p.type !== 'income' && !p.hiddenFromPie);
+                const itemMap = {};
+                relevantPurchases.forEach(p => { 
+                    const title = p.title.replace(/\s\(\d+\/\d+\)$/, '');
+                    const m = Number(p.months) || 1;
+                    itemMap[title] = (itemMap[title] || 0) + (Number(p.amount) * m); 
+                });
+                return Object.keys(itemMap)
+                    .filter(k => itemMap[k] > 0)
+                    .map((k, i) => ({
+                        name: k, value: itemMap[k], color: COLORS[i % COLORS.length]
+                    }))
+                    .sort((a, b) => b.value - a.value);
+            }, [activeBudget, whatIfMode]);
+
+            const monthlyExpensesData = useMemo(() => {
+                if (!activeBudget) return [];
+                const relevantPurchases = activeBudget.purchases.filter(p => (!p.isSimulation || whatIfMode) && (Number(p.months) > 1 || p.frequency === 'weekly') && p.type !== 'income' && !p.hiddenFromPie);
+                const itemMap = {};
+                relevantPurchases.forEach(p => { 
+                    const title = p.title.replace(/\s\(\d+\/\d+\)$/, '');
+                    const monthlyAmount = p.frequency === 'weekly' ? Number(p.amount) * (52 / 12) : Number(p.amount);
+                    itemMap[title] = (itemMap[title] || 0) + monthlyAmount; 
+                });
+                return Object.keys(itemMap)
+                    .filter(k => itemMap[k] > 0)
+                    .map((k, i) => ({
+                        name: k, value: itemMap[k], color: COLORS[i % COLORS.length]
+                    }))
+                    .sort((a, b) => b.value - a.value);
+            }, [activeBudget, whatIfMode]);
+
+            // NEW Category Budget Array
+            const budgetCategoryData = useMemo(() => {
+                if (!activeBudget) return [];
+                const relevantPurchases = activeBudget.purchases.filter(p => (!p.isSimulation || whatIfMode) && (Number(p.months) > 1 || p.frequency === 'weekly') && p.type !== 'income' && !p.hiddenFromPie);
+                const catMap = {};
+                relevantPurchases.forEach(p => { 
+                    const monthlyAmount = p.frequency === 'weekly' ? Number(p.amount) * (52 / 12) : Number(p.amount);
+                    catMap[p.category] = (catMap[p.category] || 0) + monthlyAmount; 
+                });
+                return Object.keys(catMap)
+                    .filter(k => catMap[k] > 0)
+                    .map((k, i) => ({
+                        name: k, value: catMap[k], color: COLORS[CATEGORIES.indexOf(k) !== -1 ? CATEGORIES.indexOf(k) % COLORS.length : i % COLORS.length]
+                    }))
+                    .sort((a, b) => b.value - a.value);
+            }, [activeBudget, whatIfMode]);
+
+            const totalSpending = monthlyExpensesData.reduce((acc, curr) => acc + curr.value, 0);
+            const totalLifetimeSpending = upcomingPurchasesData.reduce((acc, curr) => acc + curr.value, 0);
+            const remainingMonthly = Number(activeBudget.income) - totalSpending;
+
+            const isOverspending = projectionData.some(d => d.balance < 0);
+
+            // --- Handlers ---
+            const handleSavePurchase = (e) => {
+                e.preventDefault();
+                const amount = Number(formData.amount);
+                const months = Number(formData.months) || 1;
+                setBudgets(prev => prev.map(b => {
+                    if (b.id === activeBudgetId) {
+                        let updatedPurchases = [...b.purchases];
+                        const cleanTitle = formData.title.replace(/\s\(\d+\/\d+\)$/, '');
+                        
+                        const newPurchase = {
+                            id: editingPurchase ? editingPurchase.id : generateId(),
+                            ...formData,
+                            title: cleanTitle,
+                            amount,
+                            months,
+                            frequency: formData.frequency || 'monthly',
+                            type: formData.type || 'expense'
+                        };
+
+                        if (editingPurchase) {
+                            updatedPurchases = updatedPurchases.map(p => p.id === editingPurchase.id ? newPurchase : p);
+                        } else {
+                            updatedPurchases.push(newPurchase);
+                        }
+                        
+                        return { ...b, purchases: updatedPurchases };
+                    }
+                    return b;
+                }));
+                closeModal();
+            };
+
+            const handleDeletePurchase = (purchaseId) => {
+                setBudgets(prev => prev.map(b => b.id === activeBudgetId ? { ...b, purchases: b.purchases.filter(p => p.id !== purchaseId) } : b));
+            };
+
+            const handleDropPurchase = (purchaseId, targetType) => {
+                setBudgets(prev => prev.map(b => {
+                    if (b.id === activeBudgetId) {
+                        return {
+                            ...b,
+                            purchases: b.purchases.map(p => {
+                                if (p.id === purchaseId) {
+                                    if (targetType === 'timeline') {
+                                        return { ...p, hiddenFromPie: true }; // Hide from pies when dragged out
+                                    } else if (targetType === 'upcoming') {
+                                        return { ...p, months: 1, frequency: 'monthly', hiddenFromPie: false };
+                                    } else if (targetType === 'monthly') {
+                                        return { ...p, months: p.months > 1 ? p.months : 12, frequency: p.frequency || 'monthly', hiddenFromPie: false };
+                                    }
+                                }
+                                return p;
+                            })
+                        };
+                    }
+                    return b;
+                }));
+            };
+
+            const openModal = (purchase = null) => {
+                if (purchase) { setEditingPurchase(purchase); setFormData({ ...purchase, months: purchase.months || 1, frequency: purchase.frequency || 'monthly', type: purchase.type || 'expense' }); }
+                else { setEditingPurchase(null); setFormData({ title: '', amount: '', date: new Date().toISOString().split('T')[0], category: 'Others', isSimulation: whatIfMode, months: 1, frequency: 'monthly', type: 'expense' }); }
+                setIsAddModalOpen(true);
+            };
+            const closeModal = () => { setIsAddModalOpen(false); setEditingPurchase(null); };
+
+            const handleDuplicateBudget = () => {
+                if (!activeBudget) return;
+                const newId = generateId();
+                setBudgets(prev => [...prev, { ...activeBudget, id: newId, name: `${activeBudget.name} (Copy)`, purchases: activeBudget.purchases.map(p => ({...p, id: generateId()})) }]);
+                setActiveBudgetId(newId);
+            };
+
+            // --- View ---
+            if (!activeBudget) return <div className="p-8 text-center text-slate-500">Loading...</div>;
+            const sortedPurchases = [...activeBudget.purchases].sort((a, b) => Number(b.amount) - Number(a.amount));
+
+            return (
+                <div>
+                    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+                        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <div className="flex items-center space-x-2">
+                                <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-bold text-lg">F</div>
+                                <h1 className="text-xl font-bold tracking-tight text-slate-900">FinPlan</h1>
+                            </div>
+                            <div className="flex space-x-1 overflow-x-auto no-scrollbar mask-edges">
+                                {budgets.map(b => (
+                                    <button key={b.id} onClick={() => setActiveBudgetId(b.id)} className={`px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${activeBudgetId === b.id ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                                        {b.name}
+                                    </button>
+                                ))}
+                                <button onClick={() => { const name = prompt('Budget Name:'); if(name) { const nb={id:generateId(), name, income:0, startingBalance:0, startingSavings:0, startingInvestments:0, purchases:[]}; setBudgets(p=>[...p,nb]); setActiveBudgetId(nb.id); } }} className="px-4 py-2 rounded-full text-sm font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 whitespace-nowrap">+ New</button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-4 py-8 space-y-8">
+                        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                            <div>
+                                <div className="flex items-center space-x-3 mb-3">
+                                    <h2 className="text-4xl font-extrabold tracking-tight text-slate-900">{activeBudget.name}</h2>
+                                    <button onClick={handleDuplicateBudget} className="px-3 py-1 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 hover:text-slate-700 uppercase rounded-full tracking-wider transition-colors mt-1">Copy</button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-slate-600">
+                                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                                        <span>Income:</span>
+                                        <button onClick={() => {
+                                            const val = prompt('Enter new monthly income:', activeBudget.income);
+                                            if (val !== null && !isNaN(val) && val !== '') {
+                                                setBudgets(prev => prev.map(b => b.id === activeBudget.id ? { ...b, income: Number(val) } : b));
+                                            }
+                                        }} className="flex items-center gap-1 text-indigo-700 hover:text-indigo-800 transition-colors group">
+                                            <strong className="text-base border-b-2 border-indigo-200 group-hover:border-indigo-400 pb-0.5">${Number(activeBudget.income).toLocaleString()}</strong>
+                                            <svg className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-blue-400"></span>
+                                        <span>Starting Bal:</span>
+                                        <button onClick={() => {
+                                            const val = prompt('Enter new starting balance:', activeBudget.startingBalance);
+                                            if (val !== null && !isNaN(val) && val !== '') {
+                                                setBudgets(prev => prev.map(b => b.id === activeBudget.id ? { ...b, startingBalance: Number(val) } : b));
+                                            }
+                                        }} className="flex items-center gap-1 text-slate-900 hover:text-indigo-700 transition-colors group">
+                                            <strong className="text-base border-b-2 border-slate-200 group-hover:border-indigo-400 pb-0.5">${Number(activeBudget.startingBalance).toLocaleString()}</strong>
+                                            <svg className="w-3.5 h-3.5 opacity-50 group-hover:opacity-100 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-yellow-400"></span>
+                                        <span>Savings:</span>
+                                        <button onClick={() => {
+                                            const val = prompt('Enter starting savings:', activeBudget.startingSavings || 0);
+                                            if (val !== null && !isNaN(val) && val !== '') {
+                                                setBudgets(prev => prev.map(b => b.id === activeBudget.id ? { ...b, startingSavings: Number(val) } : b));
+                                            }
+                                        }} className="flex items-center gap-1 text-slate-900 hover:text-indigo-700 transition-colors group">
+                                            <strong className="text-base border-b-2 border-slate-200 group-hover:border-indigo-400 pb-0.5">${Number(activeBudget.startingSavings || 0).toLocaleString()}</strong>
+                                            <svg className="w-3.5 h-3.5 opacity-50 group-hover:opacity-100 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                                        <span>Investments:</span>
+                                        <button onClick={() => {
+                                            const val = prompt('Enter starting investments:', activeBudget.startingInvestments || 0);
+                                            if (val !== null && !isNaN(val) && val !== '') {
+                                                setBudgets(prev => prev.map(b => b.id === activeBudget.id ? { ...b, startingInvestments: Number(val) } : b));
+                                            }
+                                        }} className="flex items-center gap-1 text-slate-900 hover:text-indigo-700 transition-colors group">
+                                            <strong className="text-base border-b-2 border-slate-200 group-hover:border-indigo-400 pb-0.5">${Number(activeBudget.startingInvestments || 0).toLocaleString()}</strong>
+                                            <svg className="w-3.5 h-3.5 opacity-50 group-hover:opacity-100 inline-block mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div className="flex flex-col items-end gap-3">
+                                <button 
+                                    onClick={() => setIsDarkMode(!isDarkMode)} 
+                                    className="p-2.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                    title="Toggle dark mode"
+                                >
+                                    {isDarkMode ? '☀️' : '🌙'}
+                                </button>
+                                <div className="flex items-center gap-3 bg-white p-1 rounded-xl shadow-sm border border-slate-200">
+                                    <button onClick={() => setWhatIfMode(false)} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${!whatIfMode ? 'bg-indigo-50 text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Actual</button>
+                                    <button onClick={() => setWhatIfMode(true)} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${whatIfMode ? 'bg-amber-50 text-amber-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>"What-If"</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {isOverspending && (
+                            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center space-x-3">
+                                <span className="text-2xl">⚠️</span>
+                                <div className="text-red-800"><h4 className="font-bold">Overspending risk detected!</h4><p className="text-sm">Balance drops below $0 in projection.</p></div>
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                            <div className="lg:col-span-1 space-y-6">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-lg font-bold">Planned Purchases</h3>
+                                    <button onClick={() => openModal()} className="bg-slate-900 hover:bg-slate-800 text-white w-10 h-10 rounded-full shadow-lg flex justify-center items-center text-xl pb-1">+</button>
+                                </div>
+
+                                <div 
+                                    onDragOver={(e) => e.preventDefault()} 
+                                    onDrop={(e) => { e.preventDefault(); const pId = e.dataTransfer.getData('purchaseId'); if (pId) handleDropPurchase(pId, 'timeline'); }} 
+                                    className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 relative hover:border-indigo-300 transition-colors"
+                                >
+                                    {activeBudget.purchases.length === 0 ? (
+                                        <div className="text-center py-10 opacity-60">Add some upcoming expenses!</div>
+                                    ) : (
+                                        <div className="relative pl-4 space-y-6 before:absolute before:inset-y-0 before:left-[11px] before:w-0.5 before:bg-slate-100">
+                                            {sortedPurchases.map((purchase) => {
+                                                if (purchase.isSimulation && !whatIfMode) return null;
+                                                const isFuture = new Date(purchase.date) >= new Date().setHours(0,0,0,0);
+                                                return (
+                                                    <MotionDiv draggable onDragStart={(e) => { e.dataTransfer.setData('purchaseId', purchase.id); }} layout={!!motion} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} key={purchase.id} className={`relative !ml-4 ${purchase.isSimulation ? 'before:bg-amber-400' : (isFuture ? 'before:bg-indigo-500' : 'before:bg-slate-300')} before:absolute before:left-[-22px] before:top-2 before:h-3 before:w-3 before:rounded-full before:ring-4 before:ring-white`}>
+                                                        <div className={`p-4 rounded-2xl border transition-all hover:shadow-md group cursor-grab active:cursor-grabbing ${purchase.isSimulation ? 'bg-amber-50 border-amber-100' : 'bg-white border-slate-100'}`}>
+                                                            <div className="flex justify-between items-start mb-1">
+                                                                <h4 className="font-semibold text-slate-900 flex items-center">
+                                                                    {purchase.title}
+                                                                    {Number(purchase.months) > 1 && <span className="text-[10px] text-indigo-500 font-bold ml-2 bg-indigo-50 px-2 py-0.5 rounded-full uppercase tracking-wider">{purchase.months} {purchase.frequency === 'weekly' ? 'WK' : 'MO'}</span>}
+                                                                </h4>
+                                                                <p className={`font-bold ${purchase.type === 'income' ? 'text-emerald-500' : 'text-slate-900'}`}>{purchase.type === 'income' ? '+' : '-'}${purchase.amount.toLocaleString()}</p>
+                                                            </div>
+                                                            <div className="flex justify-between items-center text-sm text-slate-500 mb-2">
+                                                                <span>{new Date(purchase.date).toLocaleDateString()}</span>
+                                                                <span className="bg-slate-100 px-2 py-0.5 rounded-full text-xs font-medium">{purchase.category} {purchase.isSimulation && <span className="text-amber-600 ml-1">(Sim)</span>}</span>
+                                                            </div>
+                                                            <div className="flex gap-2">
+                                                                <button onClick={() => openModal(purchase)} className="text-xs text-indigo-600 hover:underline">Edit</button>
+                                                                <button onClick={() => handleDeletePurchase(purchase.id)} className="text-xs text-red-500 hover:underline">Delete</button>
+                                                            </div>
+                                                        </div>
+                                                    </MotionDiv>
+                                                )
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="lg:col-span-2 space-y-8">
+                                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                                    <h3 className="text-lg font-bold mb-6">Financial Projection</h3>
+                                    <div className="h-[350px] w-full">
+                                        {projectionData.length > 0 && (
+                                            <ResponsiveContainer width="100%" height="100%">
+                                                <LineChart data={projectionData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                                    <XAxis dataKey="dateStr" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={10} minTickGap={30} />
+                                                    <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} tickFormatter={(val) => `$${val.toLocaleString()}`} />
+                                                    <RechartsTooltip content={<ChartTooltip />} />
+                                                    <ReferenceLine y={0} stroke="#ef4444" strokeDasharray="3 3" />
+                                                    <Line type="monotone" dataKey="investments" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: isDarkMode ? '#1e293b' : '#fff' }} activeDot={{ r: 8, fill: '#10b981', stroke: isDarkMode ? '#1e293b' : '#fff', strokeWidth: 2 }} />
+                                                    <Line type="monotone" dataKey="savings" stroke="#fbbf24" strokeWidth={3} dot={{ r: 4, fill: '#fbbf24', strokeWidth: 2, stroke: isDarkMode ? '#1e293b' : '#fff' }} activeDot={{ r: 8, fill: '#fbbf24', stroke: isDarkMode ? '#1e293b' : '#fff', strokeWidth: 2 }} />
+                                                    <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={3} dot={{ r: 4, fill: '#6366f1', strokeWidth: 2, stroke: isDarkMode ? '#1e293b' : '#fff' }} activeDot={{ r: 8, fill: '#6366f1', stroke: isDarkMode ? '#1e293b' : '#fff', strokeWidth: 2 }} />
+                                                    <Brush dataKey="dateStr" height={30} stroke="#818cf8" fill={isDarkMode ? '#1e293b' : '#f8fafc'} travellerWidth={10} />
+                                                </LineChart>
+                                            </ResponsiveContainer>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const pId = e.dataTransfer.getData('purchaseId'); if (pId) handleDropPurchase(pId, 'upcoming'); }} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col hover:border-indigo-300 transition-colors">
+                                        <h3 className="text-lg font-bold mb-4">Upcoming Purchases/Expenses</h3>
+                                        <div className="flex flex-col flex-1 h-[270px]">
+                                            <div className="w-full h-[150px] relative">
+                                                {upcomingPurchasesData.length > 0 && (
+                                                    <ResponsiveContainer width="100%" height="100%">
+                                                        <PieChart>
+                                                            <Pie data={upcomingPurchasesData} cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={3} dataKey="value">
+                                                                {upcomingPurchasesData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                                                            </Pie>
+                                                            <RechartsTooltip formatter={(val) => `$${val.toLocaleString()}`} />
+                                                        </PieChart>
+                                                    </ResponsiveContainer>
+                                                )}
+                                                {upcomingPurchasesData.length > 0 && (
+                                                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Total</span>
+                                                        <span className="text-base font-bold text-slate-900 leading-none">${totalLifetimeSpending.toLocaleString()}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="w-full mt-4 flex-1 overflow-y-auto no-scrollbar">
+                                                <div className="space-y-2 px-1">
+                                                    {upcomingPurchasesData.map((cat, i) => (
+                                                        <div 
+                                                            key={i} 
+                                                            draggable
+                                                            onDragStart={(e) => {
+                                                                // Find the purchase ID for this category if it's a unique match, 
+                                                                // otherwise we can't easily drag back via category name alone.
+                                                                // However, for items that are unique titles (common case), it works.
+                                                                const purchase = activeBudget.purchases.find(p => p.title.replace(/\s\(\d+\/\d+\)$/, '') === cat.name);
+                                                                if (purchase) e.dataTransfer.setData('purchaseId', purchase.id);
+                                                            }}
+                                                            className="flex items-center justify-between text-xs pb-1 border-b border-slate-50 last:border-0 border-dashed cursor-grab active:cursor-grabbing hover:bg-slate-50 rounded px-1 -mx-1"
+                                                        >
+                                                            <div className="flex items-center space-x-2 truncate pr-2"><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }}></span><span className="font-medium text-slate-700 truncate">{cat.name}</span></div>
+                                                            <div className="flex items-center space-x-2">
+                                                                <span className="text-slate-400 font-medium">({totalLifetimeSpending > 0 ? ((cat.value / totalLifetimeSpending) * 100).toFixed(1) : 0}%)</span>
+                                                                <span className="font-bold text-slate-900">${cat.value.toLocaleString()}</span>
+                                                                <button 
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setBudgets(prev => prev.map(b => b.id === activeBudgetId ? {
+                                                                            ...b,
+                                                                            purchases: b.purchases.map(p => p.title.replace(/\s\(\d+\/\d+\)$/, '') === cat.name ? { ...p, hiddenFromPie: true } : p)
+                                                                        } : b));
+                                                                    }}
+                                                                    className="ml-1 text-slate-300 hover:text-red-500 transition-colors p-0.5 rounded-full hover:bg-red-50"
+                                                                    title="Delete"
+                                                                >
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const pId = e.dataTransfer.getData('purchaseId'); if (pId) handleDropPurchase(pId, 'monthly'); }} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col hover:border-indigo-300 transition-colors">
+                                        <h3 className="text-lg font-bold mb-4">Monthly Expenses</h3>
+                                        <div className="flex flex-col flex-1 h-[270px]">
+                                            <div className="w-full h-[150px] relative">
+                                                {monthlyExpensesData.length > 0 && (
+                                                    <ResponsiveContainer width="100%" height="100%">
+                                                        <PieChart>
+                                                            <Pie data={monthlyExpensesData} cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={3} dataKey="value">
+                                                                {monthlyExpensesData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                                                            </Pie>
+                                                            <RechartsTooltip formatter={(val) => `$${val.toLocaleString()}`} />
+                                                        </PieChart>
+                                                    </ResponsiveContainer>
+                                                )}
+                                                {monthlyExpensesData.length > 0 && (
+                                                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Total</span>
+                                                        <span className="text-base font-bold text-slate-900 leading-none">${totalSpending.toLocaleString()}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="w-full mt-4 flex-1 overflow-y-auto no-scrollbar">
+                                                <div className="space-y-2 px-1">
+                                                    {monthlyExpensesData.map((cat, i) => (
+                                                        <div 
+                                                            key={i} 
+                                                            draggable
+                                                            onDragStart={(e) => {
+                                                                const purchase = activeBudget.purchases.find(p => p.title.replace(/\s\(\d+\/\d+\)$/, '') === cat.name);
+                                                                if (purchase) e.dataTransfer.setData('purchaseId', purchase.id);
+                                                            }}
+                                                            className="flex items-center justify-between text-xs pb-1 border-b border-slate-50 last:border-0 border-dashed cursor-grab active:cursor-grabbing hover:bg-slate-50 rounded px-1 -mx-1"
+                                                        >
+                                                            <div className="flex items-center space-x-2 truncate pr-2"><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }}></span><span className="font-medium text-slate-700 truncate">{cat.name}</span></div>
+                                                            <div className="flex items-center space-x-2">
+                                                                <span className="text-slate-400 font-medium">({totalSpending > 0 ? ((cat.value / totalSpending) * 100).toFixed(1) : 0}%)</span>
+                                                                <span className="font-bold text-slate-900">${cat.value.toLocaleString()}</span>
+                                                                <button 
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setBudgets(prev => prev.map(b => b.id === activeBudgetId ? {
+                                                                            ...b,
+                                                                            purchases: b.purchases.map(p => p.title.replace(/\s\(\d+\/\d+\)$/, '') === cat.name ? { ...p, hiddenFromPie: true } : p)
+                                                                        } : b));
+                                                                    }}
+                                                                    className="ml-1 text-slate-300 hover:text-red-500 transition-colors p-0.5 rounded-full hover:bg-red-50"
+                                                                    title="Delete"
+                                                                >
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col">
+                                        <h3 className="text-lg font-bold mb-4">Argent restant à la fin du mois</h3>
+                                        <div className="flex flex-col flex-1 h-[270px]">
+                                            <div className="w-full h-[150px] relative">
+                                                {budgetCategoryData.length > 0 && (
+                                                    <ResponsiveContainer width="100%" height="100%">
+                                                        <PieChart>
+                                                            <Pie data={budgetCategoryData} cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={3} dataKey="value">
+                                                                {budgetCategoryData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                                                            </Pie>
+                                                            <RechartsTooltip formatter={(val) => `$${val.toLocaleString()}`} />
+                                                        </PieChart>
+                                                    </ResponsiveContainer>
+                                                )}
+                                                {budgetCategoryData.length > 0 && (
+                                                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Remaining</span>
+                                                        <span className="text-base font-bold text-slate-900 leading-none">${remainingMonthly.toLocaleString()}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="w-full mt-4 flex-1 overflow-y-auto no-scrollbar">
+                                                <div className="space-y-2 px-1">
+                                                    {budgetCategoryData.map((cat, i) => (
+                                                        <div key={i} className="flex items-center justify-between text-xs pb-1 border-b border-slate-50 last:border-0 border-dashed">
+                                                            <div className="flex items-center space-x-2 truncate pr-2"><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }}></span><span className="font-medium text-slate-700 truncate">{cat.name}</span></div>
+                                                            <div className="flex items-center space-x-2">
+                                                                <span className="text-slate-400 font-medium">({totalSpending > 0 ? ((cat.value / totalSpending) * 100).toFixed(1) : 0}%)</span>
+                                                                <span className="font-bold text-slate-900">${cat.value.toLocaleString()}</span>
+                                                                <button 
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setBudgets(prev => prev.map(b => b.id === activeBudgetId ? {
+                                                                            ...b,
+                                                                            purchases: b.purchases.map(p => p.category === cat.name ? { ...p, hiddenFromPie: true } : p)
+                                                                        } : b));
+                                                                    }}
+                                                                    className="ml-1 text-slate-300 hover:text-red-500 transition-colors p-0.5 rounded-full hover:bg-red-50"
+                                                                    title="Delete"
+                                                                >
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+
+                    {/* Modal */}
+                    {isAddModalOpen && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={closeModal}></div>
+                            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md relative z-10 overflow-hidden transform transition-all scale-100 opacity-100">
+                                <div className="px-6 py-5 border-b border-slate-100 flex justify-between items-center">
+                                    <h3 className="text-xl font-bold">{editingPurchase ? 'Edit Entry' : 'Add Entry'}</h3>
+                                    <button onClick={closeModal} className="text-slate-400 hover:text-slate-600 bg-slate-100 hover:bg-slate-200 p-2 rounded-full">✕</button>
+                                </div>
+                                <form onSubmit={handleSavePurchase} className="p-6 space-y-5">
+                                    <div className="flex space-x-6 pb-2">
+                                        <label className="flex items-center space-x-2 cursor-pointer">
+                                            <input type="radio" value="expense" checked={formData.type === 'expense' || !formData.type} onChange={() => setFormData({...formData, type: 'expense'})} className="w-4 h-4 text-indigo-600 border-slate-300 focus:ring-indigo-600" />
+                                            <span className="text-sm font-semibold text-slate-700">Expense</span>
+                                        </label>
+                                        <label className="flex items-center space-x-2 cursor-pointer">
+                                            <input type="radio" value="income" checked={formData.type === 'income'} onChange={() => setFormData({...formData, type: 'income'})} className="w-4 h-4 text-emerald-600 border-slate-300 focus:ring-emerald-600" />
+                                            <span className="text-sm font-semibold text-slate-700">Income</span>
+                                        </label>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-semibold mb-1">Title</label>
+                                        <input type="text" required value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500" placeholder="e.g. New Laptop" />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-sm font-semibold mb-1">Amount ($)</label>
+                                            <input type="number" required min="0" step="0.01" value={formData.amount} onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500" placeholder="99.99" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-semibold mb-1">Date</label>
+                                            <input type="date" required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500" />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-sm font-semibold mb-1">Category</label>
+                                            <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500">
+                                                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-semibold mb-1 flex justify-between">
+                                                <span>Duration</span>
+                                                <select value={formData.frequency || 'monthly'} onChange={e => setFormData({...formData, frequency: e.target.value})} className="text-slate-400 text-xs font-semibold bg-transparent border-none p-0 focus:ring-0 cursor-pointer outline-none uppercase tracking-wider text-right">
+                                                    <option value="weekly">Weeks</option>
+                                                    <option value="monthly">Months</option>
+                                                </select>
+                                            </label>
+                                            <input type="number" min="1" max="60" value={formData.months} onChange={e => setFormData({...formData, months: e.target.value})} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500" />
+                                        </div>
+                                    </div>
+                                    {whatIfMode && (
+                                        <div className="flex items-center mt-2 bg-amber-50 p-3 rounded-xl border border-amber-100">
+                                            <input id="sim-checkbox" type="checkbox" checked={formData.isSimulation} onChange={e => setFormData({...formData, isSimulation: e.target.checked})} className="w-4 h-4 text-amber-600 rounded border-amber-300" />
+                                            <label htmlFor="sim-checkbox" className="ml-2 text-sm font-medium text-amber-800">"What-If" Simulation Item</label>
+                                        </div>
+                                    )}
+                                    <div className="pt-4 mt-6 border-t border-slate-100 flex justify-end space-x-3">
+                                        <button type="button" onClick={closeModal} className="px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+                                        <button type="submit" className="px-6 py-2.5 text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 rounded-xl">{editingPurchase ? 'Save Changes' : 'Add Purchase'}</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = document.getElementById('root');
+        ReactDOM.createRoot(root).render(<BudgetApp />);
+    </script>
+</body>
+</html>
