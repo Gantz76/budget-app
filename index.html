@@ -164,15 +164,52 @@
             const [isDarkMode, setIsDarkMode] = useState(() => {
                 return localStorage.getItem('fintech_dark_mode') === 'true';
             });
+            const [isSyncing, setIsSyncing] = useState(false);
+            const [isLoadedFromCloud, setIsLoadedFromCloud] = useState(false);
 
             const [formData, setFormData] = useState({
                 title: '', amount: '', date: new Date().toISOString().split('T')[0], category: 'Others', isSimulation: false, months: 1, frequency: 'monthly', type: 'expense'
             });
 
+            const KVDB_URL = "https://kvdb.io/9ZVPh2oaDiV6ti9CXoX6d4/budgets";
+
             // --- Effects ---
             useEffect(() => {
+                setIsSyncing(true);
+                fetch(KVDB_URL)
+                    .then(res => {
+                        if (res.ok) return res.json();
+                        throw new Error('No cloud data found');
+                    })
+                    .then(data => {
+                        if (Array.isArray(data) && data.length > 0) {
+                            setBudgets(data);
+                            if (!data.find(b => b.id === activeBudgetId)) {
+                                setActiveBudgetId(data[0].id);
+                            }
+                        }
+                    })
+                    .catch(e => console.log('Cloud load error or blank:', e))
+                    .finally(() => {
+                        setIsLoadedFromCloud(true);
+                        setIsSyncing(false);
+                    });
+            }, []);
+
+            useEffect(() => {
+                if (!isLoadedFromCloud) return;
                 localStorage.setItem('fintech_budgets_v5', JSON.stringify(budgets));
-            }, [budgets]);
+                
+                setIsSyncing(true);
+                fetch(KVDB_URL, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(budgets)
+                })
+                .catch(e => console.log('Cloud sync error:', e))
+                .finally(() => setIsSyncing(false));
+                
+            }, [budgets, isLoadedFromCloud]);
 
             useEffect(() => {
                 if (activeBudgetId) {
@@ -483,7 +520,20 @@
                         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
                             <div className="flex items-center space-x-2">
                                 <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-bold text-lg">F</div>
-                                <h1 className="text-xl font-bold tracking-tight text-slate-900">FinPlan</h1>
+                                <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
+                                    FinPlan 
+                                    {isSyncing ? (
+                                        <span className="text-[10px] text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold uppercase tracking-wider">
+                                            <svg className="animate-spin w-3 h-3 text-indigo-500" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                            Syncing...
+                                        </span>
+                                    ) : (
+                                        <span className="text-[10px] text-emerald-600 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1 font-bold uppercase tracking-wider" title="Changes auto-saved across all devices!">
+                                            <svg className="w-3 h-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7"/></svg>
+                                            Cloud Saved
+                                        </span>
+                                    )}
+                                </h1>
                             </div>
                             <div className="flex space-x-1 overflow-x-auto no-scrollbar mask-edges">
                                 {budgets.map(b => (
