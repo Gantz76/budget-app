@@ -252,7 +252,53 @@
                 let investments = Number(activeBudget.startingInvestments || 0);
                 const chartData = [];
 
-                events.forEach(evt => {
+                let currentEventIdx = 0;
+                let currDate = new Date(start);
+                currDate.setHours(0,0,0,0);
+                
+                while (currDate <= maxDate) {
+                    let nextDate = new Date(currDate);
+                    nextDate.setDate(nextDate.getDate() + 7);
+
+                    let weeklyEventsDetails = [];
+                    let weeklyEventStr = '';
+
+                    while (currentEventIdx < events.length && events[currentEventIdx].date < nextDate) {
+                        const evt = events[currentEventIdx];
+                        balance += evt.amount;
+                        if (evt.type === 'purchase' && evt.category === 'Savings') {
+                            savings += Math.abs(evt.amount);
+                        }
+                        if (evt.type === 'purchase' && evt.category === 'Investments') {
+                            investments += Math.abs(evt.amount);
+                        }
+
+                        if (evt.title !== 'Starting Balance') {
+                            if (!weeklyEventStr.includes(evt.title)) {
+                                weeklyEventStr += (weeklyEventStr ? ', ' : '') + evt.title;
+                            }
+                            weeklyEventsDetails.push({ title: evt.title, amount: evt.amount });
+                        }
+                        currentEventIdx++;
+                    }
+
+                    const dateStr = currDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                    chartData.push({ 
+                        dateStr, 
+                        rawDate: currDate.getTime(), 
+                        balance: Number(balance.toFixed(2)), 
+                        savings: Number(savings.toFixed(2)), 
+                        investments: Number(investments.toFixed(2)),
+                        event: weeklyEventStr || 'No transactions',
+                        eventsDetails: weeklyEventsDetails
+                    });
+
+                    currDate = nextDate;
+                }
+                
+                // Process any trailing events to ensure totals represent all data
+                while (currentEventIdx < events.length) {
+                    const evt = events[currentEventIdx];
                     balance += evt.amount;
                     if (evt.type === 'purchase' && evt.category === 'Savings') {
                         savings += Math.abs(evt.amount);
@@ -260,27 +306,9 @@
                     if (evt.type === 'purchase' && evt.category === 'Investments') {
                         investments += Math.abs(evt.amount);
                     }
-                    const dateStr = evt.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                    if (chartData.length > 0 && chartData[chartData.length - 1].rawDate === evt.date.getTime()) {
-                        chartData[chartData.length - 1].balance = balance;
-                        chartData[chartData.length - 1].savings = savings;
-                        chartData[chartData.length - 1].investments = investments;
-                        if (!chartData[chartData.length - 1].event.includes(evt.title)) {
-                            chartData[chartData.length - 1].event += `, ${evt.title}`;
-                        }
-                        chartData[chartData.length - 1].eventsDetails.push({ title: evt.title, amount: evt.amount });
-                    } else {
-                        chartData.push({ 
-                            dateStr, 
-                            rawDate: evt.date.getTime(), 
-                            balance: Number(balance.toFixed(2)), 
-                            savings: Number(savings.toFixed(2)), 
-                            investments: Number(investments.toFixed(2)),
-                            event: evt.title,
-                            eventsDetails: [{ title: evt.title, amount: evt.amount }]
-                        });
-                    }
-                });
+                    currentEventIdx++;
+                }
+
                 return chartData;
             }, [activeBudget, whatIfMode]);
 
