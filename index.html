@@ -443,6 +443,36 @@
                 setActiveBudgetId(newId);
             };
 
+            const handleExport = () => {
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(budgets));
+                const downloadAnchorNode = document.createElement('a');
+                downloadAnchorNode.setAttribute("href", dataStr);
+                downloadAnchorNode.setAttribute("download", "finplan_backup_" + new Date().toISOString().split('T')[0] + ".json");
+                document.body.appendChild(downloadAnchorNode);
+                downloadAnchorNode.click();
+                downloadAnchorNode.remove();
+            };
+
+            const handleImport = (event) => {
+                if (!event.target.files[0]) return;
+                const fileReader = new FileReader();
+                fileReader.readAsText(event.target.files[0], "UTF-8");
+                fileReader.onload = e => {
+                    try {
+                        const importedBudgets = JSON.parse(e.target.result);
+                        if (Array.isArray(importedBudgets) && importedBudgets.length > 0 && importedBudgets[0].id) {
+                            setBudgets(importedBudgets);
+                            setActiveBudgetId(importedBudgets[0].id);
+                            alert("Data imported successfully!");
+                        } else {
+                            alert("Invalid save file format. Please upload a valid FinPlan backup.");
+                        }
+                    } catch (err) {
+                        alert("Error importing the file.");
+                    }
+                };
+            };
+
             // --- View ---
             if (!activeBudget) return <div className="p-8 text-center text-slate-500">Loading...</div>;
             const sortedPurchases = [...activeBudget.purchases].sort((a, b) => Number(b.amount) - Number(a.amount));
@@ -530,13 +560,38 @@
                             </div>
                             
                             <div className="flex flex-col items-end gap-3">
-                                <button 
-                                    onClick={() => setIsDarkMode(!isDarkMode)} 
-                                    className="p-2.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                                    title="Toggle dark mode"
-                                >
-                                    {isDarkMode ? '☀️' : '🌙'}
-                                </button>
+                                <div className="flex items-center gap-2">
+                                    <button 
+                                        onClick={handleExport}
+                                        className="p-2.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                        title="Export Backup"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                                    </button>
+                                    <div className="relative">
+                                        <input
+                                            type="file"
+                                            accept=".json"
+                                            onChange={handleImport}
+                                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                            title="Import Backup"
+                                            onClick={(e)=> {e.target.value = null} }
+                                        />
+                                        <button 
+                                            className="p-2.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 pointer-events-none"
+                                            title="Import Backup"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                        </button>
+                                    </div>
+                                    <button 
+                                        onClick={() => setIsDarkMode(!isDarkMode)} 
+                                        className="p-2.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                        title="Toggle dark mode"
+                                    >
+                                        {isDarkMode ? '☀️' : '🌙'}
+                                    </button>
+                                </div>
                                 <div className="flex items-center gap-3 bg-white p-1 rounded-xl shadow-sm border border-slate-200">
                                     <button onClick={() => setWhatIfMode(false)} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${!whatIfMode ? 'bg-indigo-50 text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Actual</button>
                                     <button onClick={() => setWhatIfMode(true)} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${whatIfMode ? 'bg-amber-50 text-amber-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>"What-If"</button>
